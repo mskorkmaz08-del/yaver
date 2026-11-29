@@ -10,7 +10,7 @@ export const STORES = ['expenses', 'events', 'subjects', 'sessions', 'meals', 't
   'courseProgress', 'cards', 'courseLessons', 'courseTests', 'ceteleItems', 'ceteleLog', 'applecal', 'people', 'activities', 'weighins', 'workouts', 'checkins', 'tombstones'];
 
 // Settings that belong to this device only: never synced, never in backups' sync payload.
-export const LOCAL_KEYS = new Set(['apiKey', 'geminiKey', 'provider', 'model', 'effort', 'geminiModel', 'geminiModels', 'speak', 'voiceLang', 'voiceStyle', 'ttsVoice', 'voiceAuto', 'jarvis', 'voiceMac', 'deviceVoice', 'voiceV16', 'voiceEngine', 'liveModel', 'lastLoc', 'onboarded', 'webSearch', 'deviceId', 'deviceName', 'autoBackups', 'macUrl', 'macToken', 'macModel', 'sounds', 'sfx', 'sfxRec', 'music', 'appleCal', 'appleCalStatus', 'foodModel', 'foodModels', 'foodTips', 'insightsHidden']);
+export const LOCAL_KEYS = new Set(['foodQueue', 'apiKey', 'geminiKey', 'provider', 'model', 'effort', 'geminiModel', 'geminiModels', 'speak', 'voiceLang', 'voiceStyle', 'ttsVoice', 'voiceAuto', 'jarvis', 'voiceMac', 'deviceVoice', 'voiceV16', 'voiceEngine', 'liveModel', 'lastLoc', 'onboarded', 'webSearch', 'deviceId', 'deviceName', 'autoBackups', 'macUrl', 'macToken', 'macModel', 'sounds', 'sfx', 'sfxRec', 'music', 'appleCal', 'appleCalStatus', 'foodModel', 'foodModels', 'foodTips', 'insightsHidden']);
 export const isLocalKey = id => LOCAL_KEYS.has(id) || id.startsWith('sync');
 // Stores that never leave the device (chat history can be large and holds photos;
 // applecal is a read-only copy of Apple Calendar that each device fetches itself).
@@ -85,9 +85,12 @@ export async function put(store, row) {
   if (!row.createdAt) row.createdAt = now;
   row.updatedAt = now;
   row.deviceId = device;
+  // v68: the screen updates as soon as the row is in memory. On iPhone, IndexedDB can
+  // stall for a while; waiting on it before redrawing made saves look like they did nothing.
+  mem[store].set(row.id, row);
+  notify(store, row.id);
   await write(store, row);
   if (mem.tombstones.has(`${store}/${row.id}`)) await dropTombstone(`${store}/${row.id}`);
-  notify(store, row.id);
   return row;
 }
 
