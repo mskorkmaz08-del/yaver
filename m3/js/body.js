@@ -1,4 +1,5 @@
-// Body (v56, plan and training since v57): the user's weight, height and training, an athletic target weight,
+// Body (v56, plan and training since v57): the user's weight, height and training, a target weight
+// (the goal weight from Health, or the athletic target when "Athletic body" is a health goal),
 // what each logged day of eating does to the body, and where a month of eating
 // like this leads. Every number here is an estimate from standard formulas; the
 // screen says so, and real weigh-ins are what keep it honest.
@@ -73,9 +74,38 @@ export function profile() {
   };
 }
 
-// The athletic target weight and what it takes to get there.
+// What the person is aiming for, from their health plan (js/health.js reads the same
+// setting): the athletic target only when "Athletic body" is one of their goals,
+// otherwise their own goal weight (or keeping the weight they have).
+export function aim() {
+  const h = db.setting('health', null);
+  const goals = h?.goals || [];
+  return { athletic: goals.includes('athletic'), training: goals.includes('athletic') || goals.includes('muscle'), goalKg: Number(h?.weightGoal) || 0, rate: Math.max(0.1, Math.min(1, Number(h?.rate) || 0.5)) };
+}
+
+// A plain weight goal: calories from the planned rate (7,700 kcal per kg), protein to
+// keep muscle (1.8 g/kg while losing or training, 1.2 otherwise), fat 30%, carbs the rest.
+function weightTarget(p, a) {
+  const kg = a.goalKg || p.kg;
+  const diff = kg - p.kg;
+  const mode = diff < -0.5 ? 'cut' : diff > 0.5 ? 'gain' : 'keep';
+  const rate = mode === 'cut' ? Math.min(a.rate, r1(p.kg * 0.01)) : mode === 'gain' ? Math.min(a.rate, 0.5) : 0;
+  const floor = Math.max(p.male ? 1500 : 1200, Math.round(p.bmr * 0.9));
+  const delta = Math.min(mode === 'gain' ? 500 : 1000, Math.round((rate * FAT_KCAL) / 7));
+  const calories = Math.max(floor, Math.round((p.tdee + (mode === 'cut' ? -delta : mode === 'gain' ? delta : 0)) / 10) * 10);
+  const protein = Math.round(p.kg * (mode === 'cut' || a.training ? 1.8 : 1.2) / 5) * 5;
+  const fat = Math.round((calories * 0.3) / 9 / 5) * 5;
+  const carbs = Math.max(0, Math.round((calories - protein * 4 - fat * 9) / 4 / 5) * 5);
+  // Lean mass at the goal: most of a loss is fat with enough protein; a gain is part muscle with training.
+  const lean = r1(Math.max(0, p.lean + (diff < 0 ? diff * 0.15 : diff * (a.training ? 0.5 : 0.3))));
+  return { athletic: false, kg: r1(kg), low: r1(kg - 1), high: r1(kg + 1), bodyFat: r1(Math.max(5, (1 - lean / kg) * 100)), ffmi: r1(lean / ((p.height / 100) ** 2)), lean, muscle: r1(Math.max(0, lean - p.lean)), fatToLose: r1(Math.max(0, p.fatKg - (kg - lean))), mode, rate, calories, protein, fat, carbs, months: rate ? Math.min(60, Math.ceil(Math.abs(diff) / rate / 4.35)) : 0 };
+}
+
+// The target weight and what it takes to get there.
 export function target(p = profile()) {
   if (!p) return null;
+  const a = aim();
+  if (!a.athletic) return weightTarget(p, a);
   const m = p.height / 100, h2 = m * m;
   const ffmi = p.male ? 22 : 18.5, bf = p.male ? 12 : 20;
   const at = f => r1((f * h2) / (1 - bf / 100));
@@ -102,7 +132,7 @@ export function target(p = profile()) {
   const monthlyMuscle = Math.max(0.05, (p.male ? 0.9 : 0.45) * exp[2] * Math.min(1, T.daysAWeek() / 3));
   const cutMonths = cut ? fatToLose / Math.max(0.1, monthlyFat) : 0;
   const months = Math.ceil(cutMonths + Math.max(0, muscle - cutMonths * monthlyMuscle * 0.4) / monthlyMuscle);
-  return { kg, low: at(ffmi - 1), high: at(ffmi + 1), bodyFat: bf, ffmi, lean: r1(lean), muscle, fatToLose, mode: cut ? 'cut' : 'gain', calories, protein, fat, carbs, months: Math.min(months, 60) };
+  return { athletic: true, kg, low: at(ffmi - 1), high: at(ffmi + 1), bodyFat: bf, ffmi, lean: r1(lean), muscle, fatToLose, mode: cut ? 'cut' : 'gain', calories, protein, fat, carbs, months: Math.min(months, 60) };
 }
 
 // What one day of eating did: energy balance, then fat and muscle in grams.
@@ -178,9 +208,9 @@ export function forAI() {
     week: `${s.week.days} counted days: balance ${s.week.balance} kcal, fat ${g(s.week.fat)}, muscle ${g(s.week.muscle)}`,
     month: `${s.month.days} counted days: balance ${s.month.balance} kcal, fat ${g(s.month.fat)}, muscle ${g(s.month.muscle)}`,
     projection: s.projection,
-    goal: 'Athletic: muscular, strong, fast and flexible',
+    goal: aim().athletic ? 'Athletic: muscular, strong, fast and flexible' : s.target.mode === 'keep' ? `Keep the weight around ${s.target.kg} kg` : `${s.target.mode === 'cut' ? 'Lose' : 'Gain'} weight to ${s.target.kg} kg at about ${s.target.rate} kg a week`,
     training: { daysAWeek: T.daysAWeek(), today: T.sessionOn()?.name || 'rest and mobility', doneLast14Days: T.workouts().filter(w => w.date >= addDays(today(), -13)).length, setsThisWeek: T.setsThisWeek() },
     weighins: weighins().slice(-10).map(w => `${w.date}: ${w.kg} kg${w.waist ? `, waist ${w.waist} cm` : ''}${w.fat ? `, ${w.fat}% fat` : ''}`),
-    note: 'Estimates from standard formulas (Mifflin-St Jeor, RFM or Deurenberg body fat, FFMI target). Real weigh-ins over weeks are the check. Not medical advice.',
+    note: 'Estimates from standard formulas (Mifflin-St Jeor, RFM or Deurenberg body fat, FFMI target when athletic). Real weigh-ins over weeks are the check. Not medical advice.',
   };
 }

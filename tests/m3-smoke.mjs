@@ -154,7 +154,7 @@ const shot = async (page, name) => { if (shots) { await page.waitForTimeout(450)
   ok(personal.habits === 0, 'habits start empty (the çetele set is offered, not forced)');
 
   // every screen draws
-  for (const v of ['home', 'calendar', 'money', 'diet', 'cetele', 'body', 'teams', 'skills', 'settings', 'lesson/review', 'lesson/test', `lesson/mixed-${new Date().toISOString().slice(0, 10)}`, 'lesson/prepare-1']) {
+  for (const v of ['home', 'calendar', 'money', 'health', 'health/setup', 'diet', 'cetele', 'body', 'cvt', 'teams', 'skills', 'settings', 'lesson/review', 'lesson/test', `lesson/mixed-${new Date().toISOString().slice(0, 10)}`, 'lesson/prepare-1']) {
     await page.evaluate(h => { location.hash = h; }, v);
     await page.waitForTimeout(250);
     const empty = await page.evaluate(() => document.querySelector('#view').children.length === 0);
@@ -166,7 +166,7 @@ const shot = async (page, name) => { if (shots) { await page.waitForTimeout(450)
   await page.waitForTimeout(200);
   await page.click('.tabbar [data-more]');
   await page.waitForSelector('.more-grid');
-  ok(await page.locator('.more-grid button').count() === 8, 'More holds the other eight sections');
+  ok(await page.locator('.more-grid button').count() === 7, 'More holds the other seven sections (Food, Body and CVT are inside Health)');
   await shot(page, 'phone-more');
   await page.click('.more-grid [data-go="money"]');
   await page.waitForFunction(() => location.hash === '#money');
@@ -202,7 +202,7 @@ for (const [name, device, scheme] of [['ipad', devices['iPad Pro 11'], 'light'],
   const nav = await page.evaluate(() => { const t = document.querySelector('.tabbar').getBoundingClientRect(); return { w: t.width, h: t.height, left: t.left, more: getComputedStyle(document.querySelector('[data-more]')).display, fab: getComputedStyle(document.querySelector('#fab')).display, tabs: [...document.querySelectorAll('.tabbar [data-tab]')].filter(b => b.offsetParent).length }; });
   const wide = (device.viewport?.width || 0) >= 1100;
   ok(nav.left === 0 && nav.h >= 600 && nav.w === (wide ? 248 : 88), `${name}: navigation is a ${wide ? 'sidebar' : 'rail'} (${nav.w}px)`);
-  ok(nav.more === 'none' && nav.fab === 'none' && nav.tabs === 11, `${name}: every section in the ${wide ? 'sidebar' : 'rail'}, no More or floating button`);
+  ok(nav.more === 'none' && nav.fab === 'none' && nav.tabs === 10, `${name}: every section in the ${wide ? 'sidebar' : 'rail'}, no More or floating button`);
   await shot(page, `${name}-study`);
   for (const v of ['home', 'course']) {
     await page.evaluate(h => { location.hash = h; }, v);
@@ -232,7 +232,7 @@ for (const [name, device, scheme] of [['ipad', devices['iPad Pro 11'], 'light'],
   await page.click('[data-save]');
   await page.waitForFunction(() => location.hash === '#study');
   const wide = [];
-  for (const v of ['home', 'study', 'course', 'calendar', 'money', 'diet', 'cetele', 'body', 'teams', 'skills', 'settings', 'program/edit']) {
+  for (const v of ['home', 'study', 'course', 'calendar', 'money', 'health', 'health/setup', 'diet', 'cetele', 'body', 'cvt', 'teams', 'skills', 'settings', 'program/edit']) {
     await page.evaluate(h => { location.hash = h; }, v);
     await page.waitForTimeout(250);
     const o = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

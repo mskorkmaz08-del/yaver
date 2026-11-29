@@ -25,10 +25,14 @@ import * as lessonView from './views/lesson.js';
 import * as skillsView from './views/skills.js';
 import * as teamsView from './views/teams.js';
 import * as bodyView from './views/body.js';
+import * as healthView from './views/health.js';
+import * as cvtView from './views/cvt.js';
+import * as CV from './cvt.js';
 import * as C from './course.js';
 import { initShortcuts } from './keys.js';
 import { initCommand, openCommand } from './command.js';
 import { initSync } from './sync.js';
+import * as FQ from './foodqueue.js';
 import { currencyOptions } from './data.js';
 import * as D from './data.js';
 // A plain progress ring (0..1) in the accent colour.
@@ -37,13 +41,14 @@ import * as sound from './sound.js';
 import * as mech from './mech.js';
 import { icon } from './icons.js';
 
-export const TABS = { home: ['home', 'Home', '1'], study: ['book', 'Study', '2'], calendar: ['calendar', 'Calendar', '3'], money: ['wallet', 'Money', '4'], diet: ['leaf', 'Food', '5'], cetele: ['tally', 'Habits', '6'], body: ['body', 'Body', '7'], teams: ['users', 'People', '8'], map: ['map', 'Map', '9'], skills: ['trophy', 'Skills', '0'], settings: ['settings', 'Settings', ','] };
+export const TABS = { home: ['home', 'Home', '1'], study: ['book', 'Study', '2'], calendar: ['calendar', 'Calendar', '3'], money: ['wallet', 'Money', '4'], health: ['heart', 'Health', '5'], cetele: ['tally', 'Habits', '6'], teams: ['users', 'People', '7'], map: ['map', 'Map', '8'], skills: ['trophy', 'Skills', '9'], settings: ['settings', 'Settings', ','] };
 
-const VIEWS = { home, cetele, money, calendar, study, diet, map: mapView, settings, course: courseView, lesson: lessonView, skills: skillsView, teams: teamsView, body: bodyView, program: programView };
+const VIEWS = { home, cetele, money, calendar, study, diet, map: mapView, settings, course: courseView, lesson: lessonView, skills: skillsView, teams: teamsView, body: bodyView, program: programView, health: healthView, cvt: cvtView };
 // Screens that belong to a tab for highlighting.
-const PARENT = { course: 'study', lesson: 'study', program: 'study' };
+// Food, Body and CVT are tabs inside Health.
+const PARENT = { course: 'study', lesson: 'study', program: 'study', diet: 'health', body: 'health', cvt: 'health' };
 // On a phone these live under More.
-const MORE = ['money', 'diet', 'cetele', 'body', 'teams', 'map', 'skills', 'settings'];
+const MORE = ['money', 'health', 'cetele', 'teams', 'map', 'skills', 'settings'];
 let current = 'home';
 let param = '';
 
@@ -266,6 +271,10 @@ async function start() {
   // Chrome/Edge on a computer: keep the install prompt for the button in Settings.
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.yaverInstall = e; });
   initSync();
+  // Meals handed in for estimating when the app was last closed carry on (js/foodqueue.js).
+  FQ.resume();
+  // Workouts saved in CVT (the camera trainer at cvt/) come into Health and Body.
+  CV.refresh().catch(() => {});
   // Yaver on the Mac: connect to Claude through the bridge running on this Mac, if there is one.
   pairLocal();
   // Apple Calendar through the Mac bridge: a fresh copy on start and when coming back.
@@ -279,7 +288,7 @@ async function start() {
   // (The map keeps its own state, so data changes don't redraw it.)
   db.onChange((store, id) => { if (store === 'kv' && (id === 'theme' || id === 'accent')) applyTheme(); if (current === 'map' || current === 'program' || (store === 'kv' && (/^sync/.test(String(id)) || current === 'settings'))) return; if (store !== 'kv') mech.kick(90); clearTimeout(pending); pending = setTimeout(draw, 30); });
   // Midnight rollover, coming back to the app, etc.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && current !== 'map' && current !== 'program') draw(); if (!document.hidden) syncAppleCalendar().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && current !== 'map' && current !== 'program') draw(); if (!document.hidden) { syncAppleCalendar().catch(() => {}); CV.refresh().catch(() => {}); } });
   window.addEventListener('hashchange', () => { if (takeConnectLink()) return go('settings'); const h = location.hash.slice(1); if (h !== (param ? `${current}/${encodeURIComponent(param)}` : current)) go(h); });
 
   takeConnectLink();

@@ -56,7 +56,7 @@ function items() {
       run: () => logCetele(r.id, check ? 1 : step, check),
     });
   }
-  const screens = [['home', 'home', 'Home'], ['study', 'book', 'Study'], ['course', 'route', 'My program'], ['program/edit', 'sliders', 'Edit study program'], ['calendar', 'calendar', 'Calendar'], ['money', 'wallet', 'Money'], ['diet', 'leaf', 'Food'], ['cetele', 'tally', 'Habits'], ['body', 'body', 'Body'], ['teams', 'users', 'People'], ['map', 'map', 'Map'], ['skills', 'trophy', 'Skills'], ['settings', 'settings', 'Settings']];
+  const screens = [['home', 'home', 'Home'], ['study', 'book', 'Study'], ['course', 'route', 'My program'], ['program/edit', 'sliders', 'Edit study program'], ['calendar', 'calendar', 'Calendar'], ['money', 'wallet', 'Money'], ['health', 'heart', 'Health'], ['health/setup', 'sliders', 'Change health plan'], ['diet', 'leaf', 'Food'], ['cvt', 'camera2', 'CVT trainer'], ['cetele', 'tally', 'Habits'], ['body', 'body', 'Body'], ['teams', 'users', 'People'], ['map', 'map', 'Map'], ['skills', 'trophy', 'Skills'], ['settings', 'settings', 'Settings']];
   for (const [to, ic, name] of screens) out.push({ group: 'Go to', icon: ic, label: name, run: () => goTo(to), keys: to });
   return out;
 }

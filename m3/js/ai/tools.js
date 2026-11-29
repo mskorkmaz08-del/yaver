@@ -15,6 +15,8 @@ import * as G from '../foodgaps.js';
 import * as B from '../body.js';
 import * as TR from '../training.js';
 import * as IN from '../insights.js';
+import * as H from '../health.js';
+import * as CV from '../cvt.js';
 
 const date = { type: 'string', description: 'Day as YYYY-MM-DD in the user\'s local time. Defaults to today.' };
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -291,10 +293,70 @@ const TOOLS = [
       return list.slice(0, 8).map(p => ({ name: p.name, distance: p.km != null ? Places.fmtDist(p.km) : undefined, address: p.address || undefined, hours: p.hours || undefined, directions: Places.directionsUrl(p) }));
     },
   },
+  // ----- Health (M III): the user's own goals and metrics, adapting weekly -----
+  {
+    name: 'get_health',
+    description: 'The user\'s health tracker: their goals, every metric they track with today\'s value, the last 7 days, this week\'s target and their goal, the weight plan and trend, medicines and doses taken today, what the plan changed or suggested this week and why, patterns in their data (e.g. sleep vs mood) and readings worth a doctor\'s look. Call it before any health, sleep, mood, weight or medicine question.',
+    input_schema: obj({}),
+    run: () => H.forAI(),
+  },
+  {
+    name: 'log_health',
+    description: 'Log a health value for a day. metric is one of ' + H.ORDER.filter(id => !['calories', 'protein'].includes(id)).join(', ') + ' or the name of one of the user\'s own metrics. sleep in hours (last night), water = the day\'s total glasses, steps, active minutes, mood/energy/stress 1-5 (stress: 5 = very high), hr = resting bpm, glucose in mmol/L, bp = value (systolic) and value2 (diastolic), weight in kg. For a medicine dose use medicine and time instead. clear: true removes the day\'s value. Calories and protein come from log_meal.',
+    input_schema: obj({ metric: { type: 'string' }, value: { type: 'number' }, clear: { type: 'boolean' }, value2: { type: 'number' }, medicine: { type: 'string', description: 'Name of one of the user\'s medicines: toggles that dose taken' }, time: { type: 'string', description: 'The dose time, HH:MM, for medicine' }, date }),
+    run: async ({ metric, value, clear, value2, medicine, time, date: d }) => {
+      const day = d || today();
+      const h = H.get();
+      if (!h) return { error: 'No health plan yet: set one up first with set_health_plan, or ask the user to open Health.' };
+      if (medicine) {
+        const m = h.meds.find(x => x.name.toLowerCase().includes(String(medicine).toLowerCase()));
+        if (!m) return { error: `No medicine called ${medicine}. They are: ${h.meds.map(x => x.name).join(', ') || 'none'}.` };
+        const t = time && m.times.includes(time) ? time : m.times.find(x => !H.doseTaken(m.id, x, day)) || m.times[0];
+        await H.toggleDose(m.id, t, day);
+        return { ok: true, medicine: m.name, time: t, taken: H.doseTaken(m.id, t, day) };
+      }
+      const meta = H.metricOf(metric);
+      if (!meta) return { error: `Unknown metric ${metric}.` };
+      if (!meta.on && !meta.custom && h.metrics[meta.id] && !h.metrics[meta.id].on) { h.metrics[meta.id].on = true; await H.save(h); }
+      if (!clear && value == null) return { error: 'Give a value, or clear: true.' };
+      await H.log(meta.id, clear ? null : value, { date: day, value2 });
+      return { ok: true, metric: meta.name, value: H.fmt(H.metricOf(meta.id), H.valueOn(meta.id, day)), target: meta.target ?? undefined };
+    },
+  },
+  {
+    name: 'set_health_plan',
+    description: 'Create or change the user\'s health plan. goals from: ' + H.GOALS.map(g => `${g.id} (${g.name})`).join(', ') + '. Giving goals switches on their metrics. metrics: per built-in id, on/off, target (this week) and goal (where it should end up; targets step toward it weekly). custom: their own metrics. meds: their medicines with dose times. weight_goal_kg and rate_kg_week for weight. adapt: change targets automatically each week (else suggest). Only the fields given change. Confirm with the user before replacing goals.',
+    input_schema: obj({
+      goals: { type: 'array', items: { type: 'string', enum: H.GOALS.map(g => g.id) } },
+      metrics: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', enum: H.ORDER }, on: { type: 'boolean' }, target: { type: 'number' }, goal: { type: 'number' } }, required: ['id'] } },
+      custom: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, unit: { type: 'string' }, target: { type: 'number' }, goal: { type: 'number' }, dir: { type: 'string', enum: ['up', 'down'] }, on: { type: 'boolean' } }, required: ['name'] } },
+      meds: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, dose: { type: 'string' }, times: { type: 'array', items: { type: 'string', description: 'HH:MM' } } }, required: ['name'] } },
+      weight_goal_kg: { type: 'number' }, rate_kg_week: { type: 'number' }, adapt: { type: 'boolean' },
+    }),
+    run: async ({ goals, metrics, custom, meds, weight_goal_kg, rate_kg_week, adapt }) => {
+      let h = H.get();
+      if (goals) h = H.fromGoals(goals, h);
+      h = h || H.normalize({});
+      for (const m of metrics || []) Object.assign(h.metrics[m.id], Object.fromEntries(Object.entries(m).filter(([k, v]) => k !== 'id' && v !== undefined)));
+      if (custom) for (const c of custom) { const old = h.custom.find(x => x.name.toLowerCase() === c.name.toLowerCase()); if (old) Object.assign(old, c); else h.custom.push({ ...c, step: c.target != null && c.goal != null ? Math.abs(c.goal - c.target) / 6 : null }); }
+      if (meds) { h.meds = meds.map(x => ({ ...x, id: h.meds.find(y => y.name.toLowerCase() === x.name.toLowerCase())?.id })); h.metrics.meds.on = meds.length > 0 || h.metrics.meds.on; }
+      if (weight_goal_kg != null) { h.weightGoal = weight_goal_kg; h.metrics.weight.on = true; }
+      if (rate_kg_week != null) h.rate = rate_kg_week;
+      if (adapt != null) h.adapt = adapt;
+      await H.save(h);
+      return H.forAI();
+    },
+  },
+  {
+    name: 'get_cvt',
+    description: 'Workouts from CVT, the computer vision trainer (camera rep counting and form scoring for push-ups, pull-ups, dips, rows, squats, lunges, leg raises, planks): progress per exercise, form score trend, recurring faults with the fix, the next step (progress, fix form, easier variation), push/pull balance and hard sets per muscle this week.',
+    input_schema: obj({}),
+    run: async () => { await CV.refresh().catch(() => {}); return CV.forAI(); },
+  },
   // ----- Body (v56) -----
   {
     name: 'body_status',
-    description: 'The user\'s body: weight, height, estimated body fat, lean mass, FFMI, energy burned a day, the athletic target weight and the plan to it (calories, protein, months), what today, the last 7 and 30 days of eating did (fat and muscle in grams), and a projection for the next month and 3 months if eating continues like the last 14 days. All estimates.',
+    description: 'The user\'s body: weight, height, estimated body fat, lean mass, FFMI, energy burned a day, the target weight (their goal weight from the health plan, or the athletic target when that is a goal) and the plan to it (calories, protein, months), what today, the last 7 and 30 days of eating did (fat and muscle in grams), and a projection for the next month and 3 months if eating continues like the last 14 days. All estimates.',
     input_schema: obj({}),
     run: () => B.forAI(),
   },
@@ -391,7 +453,7 @@ function slim(row) {
 export const toolDefinitions = TOOLS.map(({ run, ...def }) => def);
 
 // Which tools change data, so the chat can show a small receipt and screens refresh.
-export const WRITE_TOOLS = new Set(['log_feeling', 'log_weight', 'log_workout', 'add_person', 'log_team_activity', 'log_cetele', 'set_cetele_item', 'complete_lesson', 'grade_card', 'record_test_result', 'save_lessons', 'set_study_program', 'log_practice', 'add_roadmap_milestones', 'complete_milestone', 'add_expense', 'delete_expense', 'add_meeting', 'update_meeting', 'delete_meeting', 'log_study', 'log_meal', 'add_task', 'complete_task', 'set_goal']);
+export const WRITE_TOOLS = new Set(['log_health', 'set_health_plan', 'log_feeling', 'log_weight', 'log_workout', 'add_person', 'log_team_activity', 'log_cetele', 'set_cetele_item', 'complete_lesson', 'grade_card', 'record_test_result', 'save_lessons', 'set_study_program', 'log_practice', 'add_roadmap_milestones', 'complete_milestone', 'add_expense', 'delete_expense', 'add_meeting', 'update_meeting', 'delete_meeting', 'log_study', 'log_meal', 'add_task', 'complete_task', 'set_goal']);
 
 export async function runTool(name, input) {
   const tool = TOOLS.find(t => t.name === name);
@@ -410,6 +472,8 @@ export function describeAction(name, input) {
     case 'set_cetele_item': return input.remove ? `Removed ${input.name} from habits` : `Habit · ${input.name}: ${input.target ?? ''} ${input.unit ?? ''} per ${input.per || 'day'}`.replace(/\s+/g, ' ');
     case 'log_workout': return `Training done${input.session ? ` · ${TR.SESSIONS[input.session]?.name || ''}` : ''}`;
     case 'log_feeling': return `Feeling ${input.feel}${input.note ? ` · ${input.note}` : ''}`;
+    case 'log_health': return input.medicine ? `Dose · ${input.medicine}${input.time ? ` ${input.time}` : ''}` : `${input.metric} ${input.clear ? 'cleared' : input.value2 != null ? `${input.value}/${input.value2}` : input.value}`;
+    case 'set_health_plan': return `Health plan updated${input.goals?.length ? ` · ${input.goals.join(', ')}` : ''}`;
     case 'log_weight': return `Weight ${input.kg} kg${input.waist_cm ? ` · waist ${input.waist_cm} cm` : ''}`;
     case 'add_person': return `${input.name} added to ${T.TEAMS[input.team] || 'Mentees'}`;
     case 'log_team_activity': return `Logged “${input.title}”${input.place ? ` at ${input.place}` : ''}${input.people?.length ? ` · ${input.people.length} people` : ''}`;

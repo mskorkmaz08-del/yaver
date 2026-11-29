@@ -1,7 +1,7 @@
 // Service worker for Yaver M III: keeps a copy of the app so it opens instantly and works
 // offline. Its scope is m3/, so it never touches Yaver M1's files or cache. Bump VERSION
 // whenever M III's files change.
-const VERSION = 'yaver-m3-v1';
+const VERSION = 'yaver-m3-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
@@ -26,7 +26,10 @@ const FILES = [
   'js/dietlog.js',
   'js/focus.js',
   'js/foodgaps.js',
+  'js/foodqueue.js',
   'js/foodscan.js',
+  'js/health.js',
+  'js/cvt.js',
   'js/forms.js',
   'js/icons.js',
   'js/ics.js',
@@ -50,7 +53,9 @@ const FILES = [
   'js/views/calendar.js',
   'js/views/cetele.js',
   'js/views/course.js',
+  'js/views/cvt.js',
   'js/views/diet.js',
+  'js/views/health.js',
   'js/views/home.js',
   'js/views/lesson.js',
   'js/views/map.js',
@@ -61,6 +66,9 @@ const FILES = [
   'js/views/study.js',
   'js/views/teams.js',
   ...['circuit', 'sort', 'search', 'graph', 'structures', 'vectors', 'calculus', 'probability', 'data', 'trace', 'memory', 'git', 'shell'].map(f => `js/sims/${f}.js`),
+  // CVT, the computer vision trainer (cvt/; demo.json is cached when first played)
+  ...['index.html', 'style.css', 'model.json', 'app.js', 'capture.js', 'engine.js', 'guide.js', 'insights.js', 'pose.js', 'pose-worker.js', 'refs.js', 'replay.js', 'store.js', 'sync.js', 'viewer3d.js'].map(f => `cvt/${f}`),
+  ...['dip', 'hanging_leg_raise', 'inverted_row', 'lunge', 'pike_push_up', 'plank', 'plank_high', 'pull_up', 'push_up', 'squat'].map(f => `cvt/reference/${f}.json`),
   // shared with M1, one folder up
   '../vendor/anthropic-sdk.js', '../vendor/leaflet/leaflet.js', '../vendor/leaflet/leaflet.css',
 ];

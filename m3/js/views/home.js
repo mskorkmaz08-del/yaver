@@ -13,6 +13,7 @@ import { openCommand, logCetele } from '../command.js';
 import { onComputer, macOnline, BRIDGE_CMD } from '../ai/mac.js';
 import * as SK from '../skills.js';
 import * as IN from '../insights.js';
+import * as H from '../health.js';
 
 // The player card in small: the hexagon, the overall rating and what moved lately.
 // Insights (v60): only when the data shows something; the top three, most important first.
@@ -115,6 +116,7 @@ export function render(root, go) {
   const m = D.moneySummary();
   const s = D.studySummary();
   const d = D.dietDay();
+  const hs = H.exists() ? H.summary() : null;
   const upcoming = D.upcomingEvents(4);
   const tasks = D.openTasks().slice(0, 6);
   const nx = nextPlate();
@@ -165,7 +167,8 @@ export function render(root, go) {
       <button class="plate g" data-go="study"><span class="eyebrow">Study</span>${raw(arc(weekGoalH ? s.weekMin / 60 / weekGoalH : 0, 'lume'))}<strong>${(s.weekMin / 60).toFixed(1)}<small>h</small></strong><small>of ${weekGoalH} h this week</small></button>
       <button class="plate g" data-go="${course ? 'lesson/review' : 'program/new'}"><span class="eyebrow">Cards</span>${raw(arc(course ? Math.min(1, due / 30) : 0, due ? 'steel' : 'ok'))}<strong>${course ? due : '—'}</strong><small>${course ? (due ? 'due for review' : 'all reviewed') : 'no program yet'}</small></button>
       <button class="plate g" data-go="money"><span class="eyebrow">Spent</span>${raw(arc(m.budget ? m.month / m.budget : 0, m.budget && m.month > m.budget ? 'over' : m.budget && m.month / m.budget > .85 ? 'warn' : 'steel'))}<strong>${money(m.today)}</strong><small>${m.budget ? `${money(Math.max(0, m.budgetLeft))} left this month` : `${money(m.month)} this month`}</small></button>
-      <button class="plate g" data-go="diet"><span class="eyebrow">Food</span>${raw(arc(d.goals.dailyCalories ? d.calories / d.goals.dailyCalories : 0, d.calories > d.goals.dailyCalories ? 'over' : 'ok'))}<strong>${Math.round(d.calories)}<small>kcal</small></strong><small>${Math.round(d.protein)}/${d.goals.dailyProtein} g protein</small></button>
+      ${raw(hs ? html`<button class="plate g" data-go="health"><span class="eyebrow">Health</span>${raw(arc(hs.total ? hs.logged / hs.total : 0, hs.logged === hs.total ? 'ok' : 'lume'))}<strong>${hs.logged}<small>/${hs.total}</small></strong><small>${hs.open.length ? `${hs.open.slice(0, 2).join(', ')} to log` : 'all logged today'} · ${Math.round(d.calories)} kcal</small></button>`
+        : html`<button class="plate g" data-go="diet"><span class="eyebrow">Food</span>${raw(arc(d.goals.dailyCalories ? d.calories / d.goals.dailyCalories : 0, d.calories > d.goals.dailyCalories ? 'over' : 'ok'))}<strong>${Math.round(d.calories)}<small>kcal</small></strong><small>${Math.round(d.protein)}/${d.goals.dailyProtein} g protein</small></button>`)}
     </div>
 
     ${raw(hasKey ? '' : html`

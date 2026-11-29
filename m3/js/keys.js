@@ -4,7 +4,7 @@ import { html, raw } from './util.js';
 import { openAssistant } from './ai/assistant.js';
 
 const LIST = [
-  ['Anywhere', [['1 … 9', 'Home, Study, Calendar, Money, Food, Habits, Body, People, Map'], [',', 'Settings'], ['g then t', 'Today (Study)'], ['g then p', 'Your program'], ['/', 'Ask Yaver'], ['⌘K or Ctrl K', 'Command bar: do, find or ask'], ['?', 'This list']]],
+  ['Anywhere', [['1 … 9', 'Home, Study, Calendar, Money, Health, Habits, People, Map, Skills'], [',', 'Settings'], ['g then t', 'Today (Study)'], ['g then p', 'Your program'], ['/', 'Ask Yaver'], ['⌘K or Ctrl K', 'Command bar: do, find or ask'], ['?', 'This list']]],
   ['Lesson', [['s', 'Start, pause or resume the timer'], ['n', 'Finish this step, go to the next'], ['h', 'Next hint'], ['t', 'Tutor me'], ['Esc', 'Back']]],
   ['Review cards', [['Space', 'Show answer'], ['1', 'Again'], ['2', 'Hard'], ['3', 'Good'], ['4', 'Easy']]],
 ];
@@ -21,7 +21,7 @@ export function initShortcuts(go) {
     if (e.key === '/') { e.preventDefault(); openAssistant(); return; }
     if (e.key === 'g') { pendingG = Date.now(); return; }
     // Number keys open the sections in sidebar order; screens with their own number keys (review cards) take them first.
-    const tab = { 1: 'home', 2: 'study', 3: 'calendar', 4: 'money', 5: 'diet', 6: 'cetele', 7: 'body', 8: 'teams', 9: 'map', 0: 'skills', ',': 'settings' }[e.key];
+    const tab = { 1: 'home', 2: 'study', 3: 'calendar', 4: 'money', 5: 'health', 6: 'cetele', 7: 'teams', 8: 'map', 9: 'skills', ',': 'settings' }[e.key];
     if (tab && !(e.key >= '1' && e.key <= '4' && document.body.dataset.view === 'lesson')) { e.preventDefault(); go(tab); return; }
     if (Date.now() - pendingG < 1200) {
       if (e.key === 't') { e.preventDefault(); e.stopImmediatePropagation(); go('study'); }

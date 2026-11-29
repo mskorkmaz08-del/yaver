@@ -1,5 +1,5 @@
-// Body (v56, rebuilt in v57): the athletic goal (weight now → target, fat and lean
-// mass), today's food and training side by side, a front and back muscle map lit
+// Body (v56, rebuilt in v57; M III follows the health plan): the goal (weight now → the
+// person's goal weight, or the athletic target when that is a health goal; fat and lean mass), today's food and training side by side, a front and back muscle map lit
 // by this week's training, the week and where eating like this leads, the plan
 // (diet numbers and the weekly training split) and weigh-ins. Every number is an
 // estimate (formulas in js/body.js, the plan in js/training.js).
@@ -11,6 +11,8 @@ import { ANATOMY } from '../anatomy.js';
 import { html, raw, fmtDay, toast, haptic, today, sheet } from '../util.js';
 import { icon } from '../icons.js';
 import { openAssistant } from '../ai/assistant.js';
+import { healthTabs, wireHealthTabs } from './health.js';
+import * as CV from '../cvt.js';
 
 let picked = '';
 
@@ -22,29 +24,37 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function render(root, go) {
   const s = B.status();
-  if (!s) { setup(root); return; }
+  if (!s) { setup(root, go); return; }
   const { profile: p, target: t, projection: pr } = s;
   const d = D.dietDay(today());
   const session = T.sessionOn();
   const done = T.doneOn(today());
-  const sets = T.setsThisWeek();
+  // Hard sets per muscle: the plan's logged sessions plus CVT's camera-counted sets.
+  const sets = { ...T.setsThisWeek() };
+  for (const [k, v] of Object.entries(CV.setsThisWeek())) sets[k] = (sets[k] || 0) + v;
   const todays = T.musclesOf(session);
   const wk = T.week();
   const balance = new Map(s.week.list.map(x => [x.date, x]));
+  const aim = B.aim();
+  const goalText = t.athletic
+    ? [t.fatToLose ? `Lose about ${t.fatToLose} kg of fat` : '', t.muscle ? `${t.fatToLose ? 'gain' : 'Gain'} about ${t.muscle} kg of muscle` : ''].filter(Boolean).join(', then ')
+    : t.mode === 'keep' ? 'Keep your weight steady' : `${t.mode === 'cut' ? 'Lose' : 'Gain'} ${Math.abs(Math.round((t.kg - p.kg) * 10) / 10)} kg at about ${t.rate} kg a week`;
+  const chip = t.athletic ? (t.mode === 'cut' ? 'Phase 1: lose fat' : 'Lean gain') : ({ cut: 'Losing', gain: 'Gaining', keep: 'Steady' })[t.mode];
 
   root.innerHTML = html`
     <header class="page-head">
-      <div><p class="path">Yaver <b>·</b> body</p><h1><span class="num">${p.kg}</span> kg</h1></div>
+      <div><p class="path">Health <b>·</b> body</p><h1><span class="num">${p.kg}</span> kg</h1></div>
       <div class="head-btns"><button class="icon-btn" data-profile aria-label="Edit profile">${raw(icon('edit'))}</button><button class="icon-btn primary" data-weigh aria-label="Log weight">${raw(icon('plus'))}</button></div>
     </header>
+    ${raw(healthTabs('body'))}
 
     <section class="card goal">
-      <div class="card-head"><p class="label">athletic goal</p><span class="chip-tag">${t.mode === 'cut' ? 'Phase 1: lose fat' : 'Lean gain'}</span></div>
+      <div class="card-head"><p class="label">${t.athletic ? 'athletic goal' : 'weight goal'}</p><span class="chip-tag">${chip}</span></div>
       <p class="goal-line"><b class="mono">${p.kg}</b><span class="arrow">→</span><b class="mono lume">${t.kg}</b><span class="unit">kg</span></p>
-      <p class="small">${[t.fatToLose ? `Lose about ${t.fatToLose} kg of fat` : '', t.muscle ? `${t.fatToLose ? 'gain' : 'Gain'} about ${t.muscle} kg of muscle` : ''].filter(Boolean).join(', then ')}${t.months ? `. Roughly ${t.months} month${t.months === 1 ? '' : 's'}.` : ''}</p>
+      <p class="small">${goalText}${t.months ? `. Roughly ${t.months} month${t.months === 1 ? '' : 's'}.` : '.'}</p>
       ${raw(comp('Now', p.kg - p.fatKg, p.fatKg, Math.max(p.kg, t.kg)))}
       ${raw(comp('Target', t.lean, t.kg - t.lean, Math.max(p.kg, t.kg)))}
-      <p class="small muted">Muscular, strong, fast and flexible: ${t.bodyFat}% body fat with the lean mass of a trained athlete your height (FFMI ${t.ffmi}). Body fat now ${p.fatFrom === 'measured' ? 'as measured' : p.fatFrom === 'waist' ? 'from your waist' : 'estimated from height and weight; add your waist at the next weigh-in for a better number'}.</p>
+      <p class="small muted">${raw(t.athletic ? html`Muscular, strong, fast and flexible: ${t.bodyFat}% body fat with the lean mass of a trained athlete your height (FFMI ${t.ffmi}).` : html`Your goal weight is set in Health. <button class="link-btn" data-goalkg>Change it</button>`)} Body fat now ${p.fatFrom === 'measured' ? 'as measured' : p.fatFrom === 'waist' ? 'from your waist' : 'estimated from height and weight; add your waist at the next weigh-in for a better number'}.</p>
     </section>
 
     <div class="today-grid">
@@ -57,22 +67,22 @@ export function render(root, go) {
         <p class="small effect-line">${raw(s.today.counted ? html`So far today: fat <b class="mono ${raw(s.today.fat > 0 ? 'up' : 'good')}">${grams(s.today.fat)}</b>, muscle <b class="mono ${raw(s.today.muscle > 0 ? 'good' : s.today.muscle < 0 ? 'up' : '')}">${grams(s.today.muscle)}</b>` : `<span class="muted">${s.today.logged ? 'Log the rest of today to see its effect on fat and muscle.' : 'Log what you eat to see its effect on fat and muscle.'}</span>`)}</p>
       </section>
 
-      <section class="card train">
+      ${raw(aim.training ? html`<section class="card train">
         <div class="card-head"><p class="label">train today</p><span class="small muted">${DAYS[new Date().getDay()]}</span></div>
         ${raw(session ? html`<p class="session">${session.name}</p>
           <ol class="ex-list">${raw(session.items.map(([ex, n, reps]) => html`<li><span>${T.EX[ex][0]}</span><b class="mono">${n} × ${reps}</b></li>`).join(''))}</ol>`
           : '<p class="session">Rest day</p><p class="small muted">Walk, and do the mobility block.</p>')}
         <p class="small muted">${T.MOBILITY}</p>
         ${raw(session ? html`<button class="btn ${raw(done ? 'ghost' : 'primary')} wide" data-done>${raw(icon('check'))} ${done ? 'Done today (undo)' : 'Mark session done'}</button>` : '')}
-      </section>
+      </section>` : '')}
     </div>
 
-    <section class="card muscles">
+    ${raw(aim.training || Object.keys(CV.setsThisWeek()).length ? html`<section class="card muscles">
       <div class="card-head"><p class="label">muscles this week</p><span class="small muted">hard sets, aim 10+</span></div>
       <div class="anatomy">${raw(map('front', sets, todays))}${raw(map('back', sets, todays))}</div>
       <div class="legend"><span><i class="m0"></i>0</span><span><i class="m1"></i>1-4</span><span><i class="m2"></i>5-9</span><span><i class="m3"></i>10+</span>${raw(session ? '<span><i class="tday"></i>today</span>' : '')}</div>
       <p class="small muscle-info">${raw(picked ? info(picked, sets, session) : '<span class="muted">Tap a muscle to see its sets and today\'s exercises for it.</span>')}</p>
-    </section>
+    </section>` : '')}
 
     <section class="card week">
       <div class="card-head"><p class="label">this week</p><span class="small muted">burn ≈ ${n0(p.tdee)} kcal a day</span></div>
@@ -90,12 +100,12 @@ export function render(root, go) {
         <div><small>Calories</small><b class="mono">${n0(t.calories)}</b></div><div><small>Protein</small><b class="mono">${t.protein} g</b></div>
         <div><small>Carbs</small><b class="mono">${t.carbs} g</b></div><div><small>Fat</small><b class="mono">${t.fat} g</b></div>
       </div>
-      <p class="small muted">${t.mode === 'cut' ? 'About 450 kcal under your burn: fat comes off while the lifting and high protein keep the muscle.' : 'About 10% over your burn: enough to build muscle without much fat.'} Protein spread over 3-4 meals; carbs around training; fish twice a week for omega-3.</p>
+      <p class="small muted">${t.athletic ? (t.mode === 'cut' ? 'About 450 kcal under your burn: fat comes off while the lifting and high protein keep the muscle.' : 'About 10% over your burn: enough to build muscle without much fat.') : t.mode === 'cut' ? `About ${n0(p.tdee - t.calories)} kcal under your burn for ${t.rate} kg a week; the protein keeps your muscle.` : t.mode === 'gain' ? `About ${n0(t.calories - p.tdee)} kcal over your burn for ${t.rate} kg a week.` : 'About what you burn, so the weight stays put.'} Health adjusts this each week from your real weigh-ins. Protein spread over 3-4 meals; fish twice a week for omega-3.</p>
       <div class="btn-row"><button class="btn ghost" data-goals>${raw(icon('target'))} Use as my diet goals</button></div>
-      <h4>Training</h4>
+      ${raw(aim.training ? html`<h4>Training</h4>
       <div class="chips days-pick">${raw([3, 4, 5].map(n => `<button class="chip ${n === T.daysAWeek() ? 'on' : ''}" data-days="${n}">${n} days</button>`).join(''))}</div>
       <ul class="split">${raw(wk.map(x => html`<li class="${raw(x.day === today() ? 'now' : '')}"><span>${DAYS[new Date(x.day + 'T12:00').getDay()]}</span><b>${x.session ? x.session.name : 'Rest and mobility'}</b></li>`).join(''))}</ul>
-      <p class="small muted">Every muscle twice a week and 10+ hard sets; jumps, throws and sprints first while fresh; 10 minutes of mobility every day; sleep 7-9 hours. Add weight or a rep when the last set feels easy.</p>
+      <p class="small muted">Every muscle twice a week and 10+ hard sets; jumps, throws and sprints first while fresh; 10 minutes of mobility every day; sleep 7-9 hours. Add weight or a rep when the last set feels easy. CVT counts and checks your bodyweight sets with the camera.</p>` : '')}
       <div class="btn-row"><button class="btn ghost" data-ai>${raw(icon('sparkle'))} Adjust with Yaver</button></div>
     </section>
 
@@ -108,6 +118,8 @@ export function render(root, go) {
   root.querySelector('[data-weigh]').onclick = () => weighForm();
   root.querySelector('[data-profile]').onclick = () => profileForm();
   root.querySelector('[data-diet]').onclick = () => go('diet');
+  wireHealthTabs(root, go);
+  root.querySelector('[data-goalkg]')?.addEventListener('click', () => go('health/setup'));
   root.querySelectorAll('[data-w]').forEach(b => (b.onclick = () => weighForm(db.get('weighins', b.dataset.w))));
   root.querySelector('[data-done]')?.addEventListener('click', async () => { const r = await T.markDone(); haptic(); if (r) toast('Session done'); });
   root.querySelectorAll('[data-days]').forEach(b => (b.onclick = () => db.setSetting('trainDays', Number(b.dataset.days))));
@@ -116,7 +128,7 @@ export function render(root, go) {
     await db.setSetting('dailyCalories', t.calories); await db.setSetting('dailyProtein', t.protein);
     haptic(); toast(`Diet goals: ${n0(t.calories)} kcal, ${t.protein} g protein`);
   };
-  root.querySelector('[data-ai]').onclick = () => openAssistant('Look at my body, goal, training plan and recent eating (body_status, diet_history). My goal is an athletic body: muscular, strong, fast and flexible. Check the plan against what I actually did this week and suggest plain adjustments for the next week: food (with foods easy to get in Kazakhstan) and training. Say what is an estimate.');
+  root.querySelector('[data-ai]').onclick = () => openAssistant(`Look at my body, my goal, ${aim.training ? 'training plan ' : ''}and recent eating (body_status, get_health, diet_history). Check the plan against what I actually did this week and suggest plain adjustments for next week${aim.training ? ': food and training' : ''}, with foods easy to get where I live. Say what is an estimate.`);
 }
 
 // A lean | fat bar, scaled to the heavier of now and target.
@@ -151,19 +163,21 @@ function map(side, sets, todays) {
 }
 function info(m, sets, session) {
   const n = Math.round((sets[m] || 0) * 10) / 10;
-  const ex = T.exercisesFor(m, session);
+  const ex = [...new Set([...T.exercisesFor(m, session), ...CV.exercisesFor(m).map(x => `${x} (CVT)`)])];
   return html`<b>${T.MUSCLE_NAMES[m] || m}</b>: ${n} hard set${n === 1 ? '' : 's'} this week${n < 10 ? ' (aim 10+)' : ''}.${raw(ex.length ? html` Today: ${ex.join(', ')}.` : '')}`;
 }
 
 // ---------- Profile and weigh-ins ----------
-function setup(root) {
+function setup(root, go) {
   root.innerHTML = html`
-    <header class="page-head"><div><p class="path">Yaver <b>·</b> body</p><h1>Your body</h1></div></header>
+    <header class="page-head"><div><p class="path">Health <b>·</b> body</p><h1>Your body</h1></div></header>
+    ${raw(healthTabs('body'))}
     <section class="card body-setup">
-      <p>Your height and weight are all it needs. From them Yaver sets your athletic target weight, the food and training plan to reach it, and shows what each day of eating does to fat and muscle.</p>
+      <p>Your height and weight are all it needs. From them Yaver works out what you burn, the food plan for the goal weight you set in Health, and shows what each day of eating does to fat and muscle.</p>
       <button class="btn primary" data-setup>Start</button>
     </section>`;
   root.querySelector('[data-setup]').onclick = () => startForm();
+  wireHealthTabs(root, go);
 }
 
 async function startForm() {
