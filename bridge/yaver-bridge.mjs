@@ -19,6 +19,10 @@
 // line tools provide the compiler) and macOS asks once to allow calendar access.
 // It only reads: nothing is ever changed in your calendars.
 //
+// Yaver Mark II's Tutor room: POST /ask runs one `claude -p` call with the
+// prompt, system prompt and JSON schema it sends, and returns the structured
+// answer (a board to show, and what to say).
+//
 // Install:   node yaver-bridge.mjs --install    (starts at login and keeps running)
 // Remove:    node yaver-bridge.mjs --uninstall
 import http from 'node:http';
@@ -82,6 +86,34 @@ Conversation so far:
 ${convo}
 
 Respond to the latest message.`;
+}
+
+const MODELS = ['sonnet', 'opus', 'haiku'];
+const EFFORTS = ['low', 'medium', 'high'];
+const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
+
+// One `claude -p` run with no tools: { result } is Claude's JSON output (the
+// parsed structured output) or text. `schema` is a JSON schema.
+function claudeJson({ system, prompt, schema, model, effort, timeoutMs = 150000 }) {
+  return new Promise((resolve, reject) => {
+    const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence',
+      '--json-schema', JSON.stringify(schema), '--system-prompt', system || 'You are Yaver, a personal assistant.',
+      '--model', pick(model, MODELS, 'sonnet'), '--effort', pick(effort, EFFORTS, 'low')];
+    const p = spawn(CLAUDE, args, { cwd: WORKDIR, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    const timer = setTimeout(() => { p.kill(); reject(new Error('Claude on the Mac took too long.')); }, timeoutMs);
+    p.stdout.on('data', d => (out += d));
+    p.stderr.on('data', d => (err += d));
+    p.on('error', e => { clearTimeout(timer); reject(new Error(`Could not start Claude Code (${e.message}). Is it installed?`)); });
+    p.on('close', code => {
+      clearTimeout(timer);
+      let r;
+      try { r = JSON.parse(out); } catch { return reject(new Error((err || out || `claude exited ${code}`).trim().slice(0, 400))); }
+      if (r.is_error) return reject(new Error(String(r.result || r.subtype || 'Claude returned an error').slice(0, 400)));
+      resolve({ result: r.structured_output ?? r.result ?? '' });
+    });
+    p.stdin.end(prompt);
+  });
 }
 
 function runClaude(body) {
@@ -258,7 +290,7 @@ const server = http.createServer(async (req, res) => {
     return send(200, { url: `http://127.0.0.1:${PORT}`, token: TOKEN });
   }
   if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { error: 'Wrong bridge token. Copy it again from the Mac.' });
-  if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true, name: 'yaver-bridge', calendar: true });
+  if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true, name: 'yaver-bridge', calendar: true, ask: true });
   if (req.method === 'GET' && req.url.startsWith('/calendar')) {
     const q = new URL(req.url, 'http://x').searchParams;
     const now = Date.now();
@@ -269,6 +301,22 @@ const server = http.createServer(async (req, res) => {
       return send(200, { events: r.events, calendars: r.calendars });
     } catch (e) {
       console.error('calendar:', e.message);
+      return send(502, { error: e.message });
+    }
+  }
+  // Yaver Mark II's Tutor room: one structured answer for its prompt and schema.
+  if (req.method === 'POST' && req.url === '/ask') {
+    let raw = '';
+    for await (const c of req) { raw += c; if (raw.length > 2e6) return send(413, { error: 'Message too large' }); }
+    try {
+      const body = JSON.parse(raw);
+      if (typeof body.prompt !== 'string' || !body.prompt || !body.schema || typeof body.schema !== 'object') return send(400, { error: 'prompt and schema are needed' });
+      const t0 = Date.now();
+      const out = await claudeJson({ ...body, timeoutMs: 300000 });
+      console.log(`${new Date().toLocaleTimeString()}  answered /ask in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+      return send(200, out);
+    } catch (e) {
+      console.error('error:', e.message);
       return send(502, { error: e.message });
     }
   }

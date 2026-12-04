@@ -16,6 +16,8 @@ Note: the subscription is meant for Anthropic's own apps, including Claude Code.
 
 That's all. The bridge now runs in the background and starts with the Mac. Yaver open in a browser on the same Mac finds it by itself (it asks `http://127.0.0.1:8787/pair`, which only answers Yaver on this Mac) and uses Claude for chat. Remove it with `node ~/yaver-bridge/yaver-bridge.mjs --uninstall`. Its log is `~/yaver-bridge/bridge.log`; the connection code for the iPhone is printed there too.
 
+**Yaver Mark II** (https://mskorkmaz08-del.github.io/yaver-m2/) uses the same bridge: its Tutor room finds it by itself and has Claude draw its boards on your subscription. If you set the bridge up before December 2026, paste the line once more to update it.
+
 The rest of this page is for using it from the iPhone.
 
 ## Apple Calendar (v47)
